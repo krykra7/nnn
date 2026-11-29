@@ -1,0 +1,39 @@
+#!/usr/bin/env sh
+
+# Description: Zip the selection, or the hovered file if nothing is selected,
+#              into the current directory without prompts. Each item is stored
+#              relative to its own parent directory, so a selection from many
+#              directories gives short paths such as "file.txt" or "dir/a.txt".
+#
+# Dependencies: zip
+#
+# Shell: POSIX compliant
+
+selection=${NNN_SEL:-${XDG_CONFIG_HOME:-$HOME/.config}/nnn/.selection}
+
+fail() {
+    printf '%s\n' "$1"
+    read -r _
+    exit 1
+}
+
+if [ -s "$selection" ]; then
+    name=${PWD##*/}
+    out="$PWD/${name:-archive}.zip"
+    # shortcut: breaks on file names with newlines, switch to xargs -0 if that matters.
+    files=$(tr '\0' '\n' < "$selection")
+elif [ -n "$1" ]; then
+    out="$PWD/$1.zip"
+    files="$PWD/$1"
+else
+    exit 0
+fi
+
+[ -e "$out" ] && fail "Not overwriting $out"
+
+printf '%s\n' "$files" | while IFS= read -r f; do
+    (cd "$(dirname -- "$f")" && zip -qry "$out" "$(basename -- "$f")") || exit 1
+done || fail "zip failed, see the output above"
+
+[ -s "$selection" ] && [ -p "$NNN_PIPE" ] && printf -- "-" > "$NNN_PIPE"
+exit 0

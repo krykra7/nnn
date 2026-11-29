@@ -1,0 +1,10 @@
+#!/usr/bin/env sh
+
+# Description: Copy the absolute path of the hovered file or directory to the
+#              clipboard as text, to paste in a terminal or an agent prompt.
+#
+# Dependencies: pbcopy (macOS)
+#
+# Shell: POSIX compliant
+
+printf '%s' "${2%/}/$1" | pbcopy

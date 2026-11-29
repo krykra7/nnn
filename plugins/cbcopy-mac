@@ -1,16 +1,51 @@
-#!/usr/bin/osascript
+#!/usr/bin/env sh
 
-# Description: Copy the hovered file to MacOS clipboard.
+# Description: Copy the selection, or the hovered file if nothing is selected,
+#              to the macOS clipboard as files, like Cmd+C in Finder. Paste them
+#              into Finder, Telegram, Mail, or any app that accepts files.
 #
 # Note: Supports only MacOS
 #
 # Shell: POSIX compliant
 # Author: Syed Umar Anis
 
+selection=${NNN_SEL:-${XDG_CONFIG_HOME:-$HOME/.config}/nnn/.selection}
 
-on run args
-  set filePath to (second item of args & "/" & first item of args)
-  tell application "Finder" 
-    set the clipboard to (filePath as POSIX file)
-  end tell
-end
+fail() {
+    printf '%s\n' "$1"
+    read -r _
+    exit 1
+}
+
+# osascript passes the arguments after the script to run(). The URLs use the
+# same format as Finder (file:///.file/id=...), whose copies Telegram pastes in full.
+# shortcut: macOS dropped items when osascript exited right after the write, and a
+# 0.5 s wait kept 4 of 4. Raise it if large selections fail the check below.
+js='ObjC.import("AppKit");
+function run(paths) {
+    const pb = $.NSPasteboard.generalPasteboard;
+    pb.clearContents;
+    pb.writeObjects($(paths.map(p => {
+        const item = $.NSPasteboardItem.alloc.init;
+        item.setStringForType($.NSURL.fileURLWithPath(p).fileReferenceURL.absoluteString, "public.file-url");
+        return item;
+    })));
+    delay(0.5);
+}'
+
+if [ -s "$selection" ]; then
+    # nnn writes no NUL after the last path.
+    expected=$(( $(tr -cd '\0' < "$selection" | wc -c) + 1 ))
+    xargs -0 osascript -l JavaScript -e "$js" < "$selection" || fail "Copy failed"
+elif [ -n "$1" ]; then
+    expected=1
+    osascript -l JavaScript -e "$js" "${2%/}/$1" || fail "Copy failed"
+else
+    exit 0
+fi
+
+copied=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); Number($.NSPasteboard.generalPasteboard.pasteboardItems.count)')
+[ "$copied" = "$expected" ] || fail "Copied $copied of $expected files"
+
+[ -s "$selection" ] && [ -p "$NNN_PIPE" ] && printf -- "-" > "$NNN_PIPE"
+exit 0

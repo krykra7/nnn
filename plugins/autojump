@@ -23,6 +23,24 @@ if [ ! -p "$NNN_PIPE" ]; then
     exit 2
 fi
 
+# Goes to $1 if it is an absolute path: into a directory, or to the directory
+# of a file with the file hovered. Returns 1 if $1 is not an existing path.
+jump_to_path() {
+    p=$(printf '%s' "$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+        -e "s/^[\"']//" -e "s/[\"']\$//")
+    case "$p" in "~"*) p="$HOME${p#\~}" ;; esac
+    case "$p" in /*) ;; *) return 1 ;; esac
+    if [ -d "$p" ]; then
+        op=c dir=$p
+    elif [ -e "$p" ]; then
+        op=o dir=$(dirname -- "$p")
+    else
+        return 1
+    fi
+    zoxide add -- "$dir" 2>/dev/null
+    printf "0%s%s" "$op" "$p" > "$NNN_PIPE"
+}
+
 if type jump >/dev/null 2>&1; then
     printf "jump to: "
     IFS= read -r line
@@ -36,11 +54,18 @@ elif type autojump >/dev/null 2>&1; then
     printf "%s" "0c$odir" > "$NNN_PIPE"
 elif type zoxide >/dev/null 2>&1; then
     if type fzf >/dev/null 2>&1; then
-        odir="$(zoxide query -i --)"
-        printf "%s" "0c$odir" > "$NNN_PIPE"
+        # fzf prints the typed query first, so a pasted path works even when
+        # zoxide does not know it yet.
+        out="$(zoxide query -l | fzf --print-query --exact --no-sort \
+            --keep-right --layout=reverse --height=45% --info=inline)"
+        [ $? -eq 130 ] && exit 0
+        query="$(printf '%s\n' "$out" | sed -n 1p)"
+        odir="$(printf '%s\n' "$out" | sed -n 2p)"
+        jump_to_path "$query" || printf "%s" "0c$odir" > "$NNN_PIPE"
     else
         printf "jump to: "
         read -r dir
+        jump_to_path "$dir" && exit 0
         odir="$(zoxide query -- "$dir")"
         printf "%s" "0c$odir" > "$NNN_PIPE"
     fi
