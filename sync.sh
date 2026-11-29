@@ -1,6 +1,7 @@
 #!/bin/sh
 # Rebases the current branch onto upstream nnn, builds it, installs it to $PREFIX,
-# and links the plugins. Extra arguments go to make, for example: ./sync.sh O_NERD=1
+# links the plugins, and pushes master and the branch to origin.
+# Extra arguments go to make, for example: ./sync.sh O_NERD=1
 
 # sh reads a script while it runs it; the braces make it read all of it first,
 # because the rebase can change this file.
@@ -36,5 +37,11 @@ mkdir -p "$cfg/fish/completions"
 ln -sf "$repo/misc/auto-completion/fish/nnn.fish" "$cfg/fish/completions/nnn.fish"
 
 echo "Installed: $("$PREFIX/bin/nnn" -V) in $PREFIX/bin"
+
+# The rebase rewrites the branch, so it needs a force push. --force-with-lease
+# refuses if origin has commits that are missing here.
+branch=$(git symbolic-ref --short HEAD)
+git push origin upstream/master:master
+git push -u --force-with-lease origin "$branch"
 exit
 }
